@@ -101,9 +101,24 @@ fun PermissionsPanel(onChanged: () -> Unit = {}) {
     val refresh = { localTick++; onChanged() }
     if (tick + localTick < 0) return // reading both makes this panel refresh after changes
 
-    val fgLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
-    val bgLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
+    // If Android won't show the permission prompt any more (it was dismissed or denied before),
+    // fall back to the app's settings page so the person can switch it on there.
+    val openAppSettings = {
+        ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    val fgLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r.values.none { it }) openAppSettings()
+        refresh()
+    }
+    val bgLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) openAppSettings()
+        refresh()
+    }
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) openAppSettings()
+        refresh()
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         PermRow("Location", "So your family can see where you are.", Perms.hasLocation(ctx)) {

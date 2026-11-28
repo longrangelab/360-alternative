@@ -49,7 +49,7 @@ class Relay(private val context: Context, private val key: FamilyKey, private va
         if (started) return
         started = true
         signIn()
-        root.keepSynced(false)
+        Log.i(TAG, "listening on family ${key.familyId.take(4)}…")
 
         listenChildren(root.child("loc")) { snap ->
             snap.getValue(String::class.java)?.let { s ->
@@ -105,6 +105,7 @@ class Relay(private val context: Context, private val key: FamilyKey, private va
         if (auth.currentUser == null) {
             try {
                 auth.signInAnonymously().await()
+                Log.i(TAG, "signed in")
             } catch (e: Exception) {
                 Log.w(TAG, "anonymous sign-in failed", e)
             }
