@@ -48,8 +48,8 @@ android {
         applicationId = "org.familymap.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
         buildConfigField("String", "FB_API_KEY", "\"${firebaseCfg.apiKey}\"")
         buildConfigField("String", "FB_APP_ID", "\"${firebaseCfg.appId}\"")
         buildConfigField("String", "FB_PROJECT_ID", "\"${firebaseCfg.projectId}\"")

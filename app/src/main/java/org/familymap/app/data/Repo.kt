@@ -57,6 +57,7 @@ class Repo private constructor(private val ctx: Context) {
 
     private var relay: Relay? = null
     @Volatile private var relayReady = false
+    @Volatile private var retryScheduled = false
     private val pendingWrites = ArrayList<(Relay) -> Unit>()
 
     /** Runs a write now if signed in, otherwise as soon as the connection is ready. */
@@ -150,6 +151,17 @@ class Repo private constructor(private val ctx: Context) {
 
         override fun onServerError(message: String?) {
             _serverError.value = message
+        }
+
+        override fun onAccessDenied() {
+            if (retryScheduled) return
+            retryScheduled = true
+            scope.launch {
+                kotlinx.coroutines.delay(60_000)
+                retryScheduled = false
+                stopRelay()
+                start()
+            }
         }
     }
 

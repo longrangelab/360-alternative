@@ -39,6 +39,8 @@ class Relay(private val context: Context, private val key: FamilyKey, private va
         fun onEvent(o: JSONObject)
         fun onConnection(connected: Boolean)
         fun onServerError(message: String?)
+        /** A listener was cancelled by the server's rules; the caller should retry later. */
+        fun onAccessDenied()
     }
 
     private val db: FirebaseDatabase = database(context)
@@ -146,6 +148,7 @@ class Relay(private val context: Context, private val key: FamilyKey, private va
         Log.w(TAG, "listener cancelled: ${e.message}")
         if (e.code == DatabaseError.PERMISSION_DENIED) {
             listener.onServerError("Server refused access. Check the Realtime Database rules (see README).")
+            listener.onAccessDenied()
         }
     }
 
