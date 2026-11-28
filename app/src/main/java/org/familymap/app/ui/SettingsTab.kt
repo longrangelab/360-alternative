@@ -51,6 +51,17 @@ fun SettingsTab(repo: Repo, onLeft: () -> Unit) {
                 TextButton(onClick = { page = null }) { Text("Back") }
                 return@Column
             }
+            "join" -> {
+                Text("Join a different family", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Use this if someone else already started your family. This phone will leave its current family " +
+                    "and its history will be cleared.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                JoinFamilyCard(null, "Scan the QR code on their phone") { key ->
+                    if (!repo.isCurrentFamily(key)) repo.switchFamily(key)
+                    page = null
+                }
+                TextButton(onClick = { page = null }) { Text("Cancel") }
+                return@Column
+            }
             "invite" -> {
                 InviteCard(repo)
                 Button(onClick = { page = null }, modifier = Modifier.fillMaxWidth()) { Text("Done") }
@@ -73,6 +84,7 @@ fun SettingsTab(repo: Repo, onLeft: () -> Unit) {
                     OutlinedButton(onClick = { page = "profile" }) { Text("Edit") }
                 }
                 Button(onClick = { page = "invite" }, modifier = Modifier.fillMaxWidth()) { Text("Invite a family member") }
+                OutlinedButton(onClick = { page = "join" }, modifier = Modifier.fillMaxWidth()) { Text("Join a different family") }
             }
         }
 
@@ -147,5 +159,23 @@ private fun ToggleRow(title: String, sub: String, checked: Boolean, onChange: (B
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked, onChange)
+    }
+}
+
+/** Shown when an invite link is opened on a phone that already belongs to a family. */
+@Composable
+fun JoinLinkDialog(repo: Repo, link: String, onDone: () -> Unit) {
+    val key = org.familymap.app.crypto.FamilyKey.fromCode(link)
+    when {
+        key == null -> AlertDialog(onDismissRequest = onDone, title = { Text("Invite not recognised") },
+            text = { Text("That invite link is incomplete. Ask for the QR code instead.") },
+            confirmButton = { TextButton(onClick = onDone) { Text("OK") } })
+        repo.isCurrentFamily(key) -> AlertDialog(onDismissRequest = onDone, title = { Text("Already joined") },
+            text = { Text("You're already in this family.") },
+            confirmButton = { TextButton(onClick = onDone) { Text("OK") } })
+        else -> AlertDialog(onDismissRequest = onDone, title = { Text("Join this family?") },
+            text = { Text("This phone will leave its current family and join the new one. Your history on this phone will be cleared.") },
+            confirmButton = { Button(onClick = { repo.switchFamily(key); onDone() }) { Text("Join") } },
+            dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } })
     }
 }

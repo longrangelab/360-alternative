@@ -80,8 +80,9 @@ fun Onboarding(repo: Repo, pendingJoin: String?, onDone: () -> Unit) {
                     val ok = remember(tick, refresh) { Perms.hasLocation(ctx) }
                     LaunchedEffect(Unit) { refresh++ }
                     Button(onClick = { step = if (repo.paired.value) Step.INVITE else Step.FAMILY },
-                        enabled = ok, modifier = Modifier.fillMaxWidth()) { Text("Continue") }
-                    if (!ok) Text("Location permission is required.", style = MaterialTheme.typography.bodySmall)
+                        modifier = Modifier.fillMaxWidth()) { Text("Continue") }
+                    if (!ok) Text("Without location your family won't see you on the map. You can allow it later in Settings.",
+                        style = MaterialTheme.typography.bodySmall)
                 }
                 Step.FAMILY -> FamilyChoice(repo, pendingJoin, onCreated = { step = Step.INVITE }, onJoined = onDone)
                 Step.INVITE -> {
@@ -149,40 +150,13 @@ fun ProfileForm(repo: Repo, buttonText: String, onSaved: () -> Unit) {
 
 @Composable
 private fun FamilyChoice(repo: Repo, pendingJoin: String?, onCreated: () -> Unit, onJoined: () -> Unit) {
-    var code by remember { mutableStateOf(pendingJoin ?: "") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scan = rememberLauncherForActivityResult(ScanContract()) { r ->
-        r.contents?.let { text ->
-            val key = FamilyKey.fromCode(text)
-            if (key != null) { repo.joinFamily(key); onJoined() } else error = "That QR code isn't a Family Map invite."
-        }
-    }
     if (!Relay.isConfigured) {
         Text("This build has no server settings. See the README to add google-services.json.", color = SosRed)
     }
     Text("Your family", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
     Text("One person starts a family, and everyone else joins by scanning the QR code on that person's phone.",
         color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Joining someone?", fontWeight = FontWeight.SemiBold)
-            Button(onClick = {
-                scan.launch(ScanOptions().setPrompt("Scan the QR code on your family member's phone")
-                    .setBeepEnabled(false).setOrientationLocked(false).setDesiredBarcodeFormats(ScanOptions.QR_CODE))
-            }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Filled.QrCodeScanner, null); Spacer(Modifier.size(8.dp)); Text("Scan their QR code")
-            }
-            OutlinedTextField(code, { code = it; error = null }, label = { Text("…or paste an invite code") },
-                singleLine = true, modifier = Modifier.fillMaxWidth())
-            if (code.isNotBlank()) {
-                OutlinedButton(onClick = {
-                    val key = FamilyKey.fromCode(code)
-                    if (key != null) { repo.joinFamily(key); onJoined() } else error = "That code doesn't look right."
-                }, modifier = Modifier.fillMaxWidth()) { Text("Join with code") }
-            }
-            error?.let { Text(it, color = SosRed) }
-        }
-    }
+    JoinFamilyCard(pendingJoin, "Joining someone?") { key -> repo.joinFamily(key); onJoined() }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("First one here?", fontWeight = FontWeight.SemiBold)
@@ -212,5 +186,38 @@ fun InviteCard(repo: Repo) {
             .putExtra(Intent.EXTRA_TEXT, link), "Share invite code"))
     }, modifier = Modifier.fillMaxWidth()) {
         Icon(Icons.Filled.Share, null); Spacer(Modifier.size(8.dp)); Text("Share code instead (less private)")
+    }
+}
+
+/** Scan a QR code or paste an invite code; calls [onKey] with a valid family key. */
+@Composable
+fun JoinFamilyCard(initialCode: String?, title: String, onKey: (FamilyKey) -> Unit) {
+    var code by remember { mutableStateOf(initialCode ?: "") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scan = rememberLauncherForActivityResult(ScanContract()) { r ->
+        r.contents?.let { text ->
+            val key = FamilyKey.fromCode(text)
+            if (key != null) onKey(key) else error = "That QR code isn't a Family Map invite."
+        }
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Button(onClick = {
+                scan.launch(ScanOptions().setPrompt("Scan the QR code on your family member's phone")
+                    .setBeepEnabled(false).setOrientationLocked(false).setDesiredBarcodeFormats(ScanOptions.QR_CODE))
+            }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.QrCodeScanner, null); Spacer(Modifier.size(8.dp)); Text("Scan their QR code")
+            }
+            OutlinedTextField(code, { code = it; error = null }, label = { Text("…or paste an invite code") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (code.isNotBlank()) {
+                OutlinedButton(onClick = {
+                    val key = FamilyKey.fromCode(code)
+                    if (key != null) onKey(key) else error = "That code doesn't look right."
+                }, modifier = Modifier.fillMaxWidth()) { Text("Join with code") }
+            }
+            error?.let { Text(it, color = SosRed) }
+        }
     }
 }

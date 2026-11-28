@@ -15,6 +15,7 @@ import org.familymap.app.ui.FamilyTheme
 import org.familymap.app.ui.MainScreen
 import org.familymap.app.ui.Onboarding
 import org.familymap.app.ui.Perms
+import org.familymap.app.ui.JoinLinkDialog
 
 class MainActivity : ComponentActivity() {
     private lateinit var repo: Repo
@@ -39,6 +40,9 @@ class MainActivity : ComponentActivity() {
                     }
                 } else {
                     MainScreen(repo, openTab, onTabConsumed = { openTab = null }, onLeft = { onboarded = false })
+                    pendingJoin?.let { link ->
+                        JoinLinkDialog(repo, link) { pendingJoin = null }
+                    }
                 }
             }
         }

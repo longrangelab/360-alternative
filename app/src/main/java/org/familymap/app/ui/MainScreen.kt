@@ -128,6 +128,7 @@ private fun MapTab(repo: Repo, onOpenSettings: () -> Unit) {
     val sharing by repo.sharing.collectAsState()
     val connected by repo.connected.collectAsState()
     val sosActive by repo.sosActive.collectAsState()
+    val serverError by repo.serverError.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
 
@@ -172,6 +173,15 @@ private fun MapTab(repo: Repo, onOpenSettings: () -> Unit) {
                     Surface(shape = RoundedCornerShape(50), shadowElevation = 4.dp) {
                         Text("Offline", Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+            serverError?.let { err ->
+                Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFFCE8E6), shadowElevation = 4.dp) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Warning, null, tint = SosRed)
+                        Spacer(Modifier.width(8.dp))
+                        Text(err, color = Color(0xFF202124), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }

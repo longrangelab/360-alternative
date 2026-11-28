@@ -38,6 +38,7 @@ class Relay(private val context: Context, private val key: FamilyKey, private va
         fun onPlaces(a: JSONArray, ts: Long)
         fun onEvent(o: JSONObject)
         fun onConnection(connected: Boolean)
+        fun onServerError(message: String?)
     }
 
     private val db: FirebaseDatabase = database(context)
@@ -48,7 +49,14 @@ class Relay(private val context: Context, private val key: FamilyKey, private va
     suspend fun start(eventsSince: Long) {
         if (started) return
         started = true
-        signIn()
+        // Keep trying to sign in (e.g. no internet yet, or the server isn't set up correctly).
+        var wait = 5_000L
+        while (!signIn()) {
+            kotlinx.coroutines.delay(wait)
+            wait = (wait * 2).coerceAtMost(120_000L)
+            if (!started) return
+        }
+        listener.onServerError(null)
         Log.i(TAG, "listening on family ${key.familyId.take(4)}…")
 
         listenChildren(root.child("loc")) { snap ->
@@ -100,15 +108,22 @@ class Relay(private val context: Context, private val key: FamilyKey, private va
         started = false
     }
 
-    private suspend fun signIn() {
+    private suspend fun signIn(): Boolean {
         val auth = FirebaseAuth.getInstance(FirebaseApp.getInstance())
-        if (auth.currentUser == null) {
-            try {
-                auth.signInAnonymously().await()
-                Log.i(TAG, "signed in")
-            } catch (e: Exception) {
-                Log.w(TAG, "anonymous sign-in failed", e)
-            }
+        if (auth.currentUser != null) return true
+        return try {
+            auth.signInAnonymously().await()
+            Log.i(TAG, "signed in")
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "anonymous sign-in failed", e)
+            val msg = e.message.orEmpty()
+            listener.onServerError(
+                if (msg.contains("CONFIGURATION_NOT_FOUND") || msg.contains("ADMIN_ONLY") || msg.contains("OPERATION_NOT_ALLOWED"))
+                    "Server setup: turn on Anonymous sign-in in Firebase Authentication."
+                else "Can't reach the server yet. Retrying…",
+            )
+            false
         }
     }
 
@@ -129,6 +144,9 @@ class Relay(private val context: Context, private val key: FamilyKey, private va
     }
     private fun logCancel(e: DatabaseError) {
         Log.w(TAG, "listener cancelled: ${e.message}")
+        if (e.code == DatabaseError.PERMISSION_DENIED) {
+            listener.onServerError("Server refused access. Check the Realtime Database rules (see README).")
+        }
     }
 
     // ---- writes (Firebase queues these while offline and sends them when back) ----

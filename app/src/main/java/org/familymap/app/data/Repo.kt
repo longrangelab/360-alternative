@@ -39,6 +39,10 @@ class Repo private constructor(private val ctx: Context) {
     private val _feed = MutableStateFlow<List<FamilyEvent>>(emptyList())
     val feed: StateFlow<List<FamilyEvent>> = _feed.asStateFlow()
 
+    private val _serverError = MutableStateFlow<String?>(null)
+    /** Human-readable problem talking to the server, or null when all is well. */
+    val serverError: StateFlow<String?> = _serverError.asStateFlow()
+
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
 
@@ -52,6 +56,18 @@ class Repo private constructor(private val ctx: Context) {
     val sosActive: StateFlow<Boolean> = _sosActive.asStateFlow()
 
     private var relay: Relay? = null
+    @Volatile private var relayReady = false
+    private val pendingWrites = ArrayList<(Relay) -> Unit>()
+
+    /** Runs a write now if signed in, otherwise as soon as the connection is ready. */
+    private fun send(write: (Relay) -> Unit) {
+        if (prefs.familyKey == null) return
+        val r = relay
+        synchronized(pendingWrites) {
+            if (r == null || !relayReady) { pendingWrites += write; return }
+        }
+        write(r!!)
+    }
     private val pendingHistory = ArrayList<HistPoint>()
 
     val me: String get() = prefs.memberId
@@ -73,9 +89,11 @@ class Repo private constructor(private val ctx: Context) {
             try {
                 r.start(prefs.lastEventTs.coerceAtLeast(System.currentTimeMillis() - 7 * DAY))
                 r.putProfile(me, myProfile().toJson())
-                // Re-send anything written before sign-in finished.
-                _locations.value[me]?.let { r.putLocation(me, it.toJson()) }
-                if (_places.value.isNotEmpty() && placesTs > 0) r.putPlaces(Place.listToJson(_places.value), placesTs)
+                val queued = synchronized(pendingWrites) {
+                    relayReady = true
+                    pendingWrites.toList().also { pendingWrites.clear() }
+                }
+                queued.forEach { it(r) }
                 prune()
             } catch (e: Exception) {
                 Log.w(TAG, "relay start failed", e)
@@ -87,6 +105,8 @@ class Repo private constructor(private val ctx: Context) {
     private fun stopRelay() {
         relay?.stop()
         relay = null
+        relayReady = false
+        synchronized(pendingWrites) { pendingWrites.clear() }
     }
 
     private val relayListener = object : Relay.Listener {
@@ -127,6 +147,10 @@ class Repo private constructor(private val ctx: Context) {
         override fun onConnection(connected: Boolean) {
             _connected.value = connected
         }
+
+        override fun onServerError(message: String?) {
+            _serverError.value = message
+        }
     }
 
     fun nameOf(memberId: String): String = _profiles.value[memberId]?.name ?: if (memberId == me) prefs.name else "Family member"
@@ -144,6 +168,26 @@ class Repo private constructor(private val ctx: Context) {
         afterPairing()
         sendEvent(FamilyEvent.JOINED, "joined the family")
     }
+
+    /**
+     * Moves this phone into another family (e.g. after starting its own by mistake).
+     * Our data in the old family is deleted from the server and local history is cleared.
+     */
+    fun switchFamily(key: FamilyKey) {
+        if (prefs.familyKey?.familyId == key.familyId) return
+        relay?.removeMember(me)
+        stopRelay()
+        prefs.insidePlaces = emptyMap()
+        db.clearAll()
+        _locations.value = emptyMap()
+        _profiles.value = mapOf(me to myProfile())
+        _places.value = emptyList()
+        placesTs = 0
+        _feed.value = emptyList()
+        joinFamily(key)
+    }
+
+    fun isCurrentFamily(key: FamilyKey) = prefs.familyKey?.familyId == key.familyId
 
     private fun afterPairing() {
         stopRelay()
@@ -170,7 +214,7 @@ class Repo private constructor(private val ctx: Context) {
         prefs.name = name.trim(); prefs.color = color; prefs.phone = phone.trim()
         val p = myProfile()
         _profiles.update { it + (me to p) }
-        relay?.putProfile(me, p.toJson())
+        send { it.putProfile(me, p.toJson()) }
     }
 
     fun setSharing(on: Boolean) {
@@ -192,7 +236,7 @@ class Repo private constructor(private val ctx: Context) {
     /** Called by the tracker service with this phone's newest position. */
     fun publishLocation(loc: MemberLocation) {
         _locations.update { it + (me to loc) }
-        relay?.putLocation(me, loc.toJson())
+        send { it.putLocation(me, loc.toJson()) }
         if (loc.lat != null && loc.lon != null && !loc.paused) {
             val p = HistPoint(me, loc.ts, loc.lat, loc.lon, loc.accuracy, loc.speed)
             db.addPoints(listOf(p))
@@ -220,7 +264,7 @@ class Repo private constructor(private val ctx: Context) {
         val e = FamilyEvent(UUID.randomUUID().toString(), me, System.currentTimeMillis(), kind, text, placeId, lat, lon, extra)
         db.addEvent(e)
         _feed.value = db.events()
-        relay?.putEvent(e.toJson())
+        send { it.putEvent(e.toJson()) }
         return e
     }
 
@@ -261,7 +305,7 @@ class Repo private constructor(private val ctx: Context) {
     private fun setPlaces(list: List<Place>) {
         placesTs = System.currentTimeMillis()
         _places.value = list
-        relay?.putPlaces(Place.listToJson(list), placesTs)
+        send { it.putPlaces(Place.listToJson(list), placesTs) }
     }
 
     fun recordDrive(d: Drive) {
