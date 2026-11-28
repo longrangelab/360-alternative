@@ -73,6 +73,9 @@ class Repo private constructor(private val ctx: Context) {
             try {
                 r.start(prefs.lastEventTs.coerceAtLeast(System.currentTimeMillis() - 7 * DAY))
                 r.putProfile(me, myProfile().toJson())
+                // Re-send anything written before sign-in finished.
+                _locations.value[me]?.let { r.putLocation(me, it.toJson()) }
+                if (_places.value.isNotEmpty() && placesTs > 0) r.putPlaces(Place.listToJson(_places.value), placesTs)
                 prune()
             } catch (e: Exception) {
                 Log.w(TAG, "relay start failed", e)

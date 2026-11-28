@@ -1,0 +1,14 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "families": {
+      "$familyId": {
+        ".read": "auth != null && $familyId.length == 32",
+        ".write": "auth != null && $familyId.length == 32",
+        "events": { ".indexOn": ["ts"] },
+        "hist": { "$member": { ".indexOn": ["ts"] } }
+      }
+    }
+  }
+}
