@@ -5,6 +5,10 @@ map, get notified when someone arrives at or leaves a place, look back at locati
 history, check in, and send an SOS — with everything **end-to-end encrypted** between
 your family's phones.
 
+## Install
+
+On your Android phone, download **[FamilyMap.apk](https://github.com/longrangelab/360-alternative/raw/main/downloads/FamilyMap.apk)**, open it and allow the install. (This build talks to the maintainer's own Firebase server; to run your own, see *Set up your own server* below.)
+
 ## Features
 
 | Life360 feature | Family Map |
