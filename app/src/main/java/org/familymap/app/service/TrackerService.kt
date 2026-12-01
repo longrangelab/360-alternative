@@ -185,10 +185,13 @@ class TrackerService : Service(), SensorEventListener {
         if (m == mode && updatesOn && !force) return
         mode = m
         val req = when (m) {
-            Mode.STILL -> LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 60_000)
-                .setMinUpdateIntervalMillis(30_000).build()
-            Mode.MOVING -> LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 15_000)
-                .setMinUpdateIntervalMillis(10_000).build()
+            // Sitting still is most of the day. A fix every few minutes lets the GPS chip power
+            // down between fixes (at 60 s it stays warm the whole time) and still beats the
+            // 5-minute heartbeat in shouldPublish().
+            Mode.STILL -> LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, STILL_INTERVAL_MS)
+                .setMinUpdateIntervalMillis(STILL_MIN_INTERVAL_MS).build()
+            Mode.MOVING -> LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 30_000)
+                .setMinUpdateIntervalMillis(15_000).build()
             Mode.DRIVING -> LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5_000)
                 .setMinUpdateIntervalMillis(3_000).build()
         }
@@ -222,8 +225,14 @@ class TrackerService : Service(), SensorEventListener {
         if (loc.hasAccuracy() && loc.accuracy > 500) return
         val prev = lastFix
         val speed = when {
-            loc.hasSpeed() -> loc.speed
-            prev != null && loc.time > prev.time -> (prev.distanceTo(loc) / ((loc.time - prev.time) / 1000f))
+            // A GPS speed no bigger than its own error bar is jitter, not movement.
+            loc.hasSpeed() -> if (loc.hasSpeedAccuracy() && loc.speedAccuracyMetersPerSecond >= loc.speed) 0f else loc.speed
+            prev != null && loc.time > prev.time -> {
+                // Two fixes of a phone sitting on a desk can be tens of metres apart. Only count
+                // the distance that is more than both fixes' accuracy combined.
+                val noise = (if (loc.hasAccuracy()) loc.accuracy else 50f) + (if (prev.hasAccuracy()) prev.accuracy else 50f)
+                maxOf(0f, prev.distanceTo(loc) - noise) / ((loc.time - prev.time) / 1000f)
+            }
             else -> 0f
         }
         trackDrive(loc, speed, prev)
@@ -454,6 +463,8 @@ class TrackerService : Service(), SensorEventListener {
         const val CRASH_G = 4.0f
         const val CRASH_COUNTDOWN_MS = 60_000L
         const val LOW_BATTERY = 15
+        const val STILL_INTERVAL_MS = 4 * 60_000L
+        const val STILL_MIN_INTERVAL_MS = 2 * 60_000L
 
         fun start(context: Context) {
             val repo = Repo.get(context)
